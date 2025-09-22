@@ -5,9 +5,6 @@
 #include <matplot/matplot.h>
 #include <opencv2/stitching/detail/blenders.hpp>
 
-
-
-
 using namespace std;
 using namespace cv;
 
@@ -41,12 +38,30 @@ public:
 
 
 
-class SIFTFeatureDetection: public IDefaultFeatureDetection{
+class GenericFeatureDetection: public IDefaultFeatureDetection{
+	cv::Ptr<cv::Feature2D> detector_;
+	int normType_;
+	std::string name_;
+	float ratio_;
 public:
+	GenericFeatureDetection(cv::Ptr<cv::Feature2D> detector, int normType, const std::string& name, float ratio = 0.75f)
+		: detector_(std::move(detector)), normType_(normType), name_(std::move(name)), ratio_(ratio) {
+	}
+
+
+
 	FeaturePackage featureDetection(cv::Mat image, int features = 0) { //Features to be configured
 
-		cv::Ptr<cv::SIFT> sift = (features > 0) ? cv::SIFT::create(features)
-			: cv::SIFT::create(); 
+		if (features > 0) {
+			if (name_ == "SIFT") detector_ = cv::SIFT::create(features);
+			if (name_ == "ORB") detector_ = cv::ORB::create(features);
+		}
+		/*else {
+			if(name_ == "SIFT") detector_ = cv::SIFT::create();
+			if(name_ == "ORB") detector_ = cv::ORB::create();
+		}*/
+
+		
 
 		cv::Mat gray;
 		cv::cvtColor(image, gray, cv::COLOR_BGR2GRAY);
@@ -58,7 +73,7 @@ public:
 		cv::Mat descriptors;
 
 
-		sift->detectAndCompute(gray, cv::noArray(), keypoints, descriptors);
+		detector_->detectAndCompute(gray, cv::noArray(), keypoints, descriptors);
 		// Keypoints detector counter + Descriptors
 
 		FeaturePackage pkg;
@@ -112,12 +127,7 @@ public:
 	}
 
 	std::vector<cv::DMatch> goodMatchDescriptors(cv::Mat& descriptorFirstImage, cv::Mat& descriptorSecondImage) {
-
-
-		float ratio = 0.75f; //Lowe ratio used, week 3 slides formula
-
-
-		cv::BFMatcher matcher(cv::NORM_L2);
+		cv::BFMatcher matcher(normType_);
 
 		std::vector<std::vector<cv::DMatch>> knnMatches;
 
@@ -136,7 +146,7 @@ public:
 			const cv::DMatch& best = m[0];
 			const cv::DMatch& second = m[1];
 
-			if (best.distance < ratio * second.distance) {
+			if (best.distance < ratio_ * second.distance) {
 				goodMatches.push_back(best);
 			}
 		}
@@ -162,6 +172,7 @@ public:
 		cv::Mat outImage;
 
 		std::vector<cv::DMatch> matches;
+
 		if (matchType == "matchDescriptor") {
 			matches = this->matchDescriptors(feature1.descriptors, feature2.descriptors);
 		}
@@ -195,179 +206,12 @@ public:
 	}
 
 	string toString() {
-		return "SIFT";
+		return name_;
 	}
 
 
 
 };
-
-
-
-class ORBFeatureDetection : public IDefaultFeatureDetection {
-	
-public:
-	FeaturePackage featureDetection(cv::Mat image, int features = 0) {
-		cv::Ptr<cv::ORB> orb = (features > 0) ? cv::ORB::create(features)
-			: cv::ORB::create(); // default ~500
-		
-
-		cv::Mat gray;
-		cv::cvtColor(image, gray, cv::COLOR_BGR2GRAY);
-
-
-
-		// Keypoints detector counter + Descriptors
-		std::vector<cv::KeyPoint> keypoints;
-
-		cv::Mat descriptors;
-
-
-		orb->detectAndCompute(gray, cv::noArray(), keypoints, descriptors);
-		// Keypoints detector counter + Descriptors
-
-		FeaturePackage pkg;
-		pkg.keypoints = keypoints;
-		pkg.image = image;
-		pkg.descriptors = descriptors;
-
-		 
-
-
-		return pkg;
-	}
-
-
-	int drawKeyPoints(const cv::Mat& image, std::vector<cv::KeyPoint> keypoints, const std::string& imageNumber) {
-		//Draw those 
-		cv::Mat img_keypoints;
-		cv::drawKeypoints(image, keypoints, img_keypoints);
-
-		putText(img_keypoints, "ORB Keypoints: " + to_string(keypoints.size()), Point(20, 40),
-			FONT_HERSHEY_SIMPLEX, 1.0, Scalar(0, 0, 0), 4);
-
-		cv::imshow(imageNumber + "keypoints", img_keypoints);
-		/*cv::waitKey(0);*/
-
-
-		return 0;
-
-	}
-
-	
-
-	std::vector<cv::DMatch> matchDescriptors(cv::Mat& descriptorFirstImage, cv::Mat& decriptorSecondImage) {
-		cv::BFMatcher matcher(cv::NORM_HAMMING);
-		std::vector<cv::DMatch> matches;
-
-		// Measure descriptor matching time
-		cv::TickMeter tm;
-		tm.start();
-
-		matcher.match(descriptorFirstImage, decriptorSecondImage, matches);
-
-		tm.stop();
-
-		// Measure descriptor matching time
-
-
-		 
-
-
-		return matches;  // return number of matches (for now)
-	}
-
-	std::vector<cv::DMatch> goodMatchDescriptors(cv::Mat& descriptorFirstImage, cv::Mat& descriptorSecondImage) {
-
-
-		float ratio = 0.75f; //Lowe ratio used, week 3 slides formula
-
-
-		cv::BFMatcher matcher(cv::NORM_HAMMING);
-
-		std::vector<std::vector<cv::DMatch>> knnMatches;
-
-
-		// Measure descriptor matching time
-		cv::TickMeter tm;
-		tm.start();
-
-		matcher.knnMatch(descriptorFirstImage, descriptorSecondImage, knnMatches, 2);
-
-		std::vector<cv::DMatch> goodMatches;
-		goodMatches.reserve(knnMatches.size());
-
-		for (const auto& m : knnMatches) {
-			if (m.size() < 2) continue;
-			const cv::DMatch& best = m[0];
-			const cv::DMatch& second = m[1];
-
-			if (best.distance < ratio * second.distance) {
-				goodMatches.push_back(best);
-			}
-		}
-
-		tm.stop();
-
-
-		// Measure descriptor matching time
-
-
-
-		return goodMatches;
-	}
-
-	int drawMatchesFunction(FeaturePackage feature1, FeaturePackage feature2, const std::string& matchType) {
-
-		cv::Mat outImage;
-
-		std::vector<cv::DMatch> matches;
-		if (matchType == "matchDescriptor") {
-			matches = this->matchDescriptors(feature1.descriptors, feature2.descriptors);
-		}
-		else if (matchType == "goodMatchDescriptor") {
-			matches = this->goodMatchDescriptors(feature1.descriptors, feature2.descriptors);
-		}
-
-		cv::drawMatches(feature1.image, feature1.keypoints, feature2.image, feature2.keypoints, matches, outImage);
-
-
-		putText(outImage, matchType + " ORB Matches: " + to_string(matches.size()), Point(20, 40),
-			FONT_HERSHEY_SIMPLEX, 1.0, Scalar(0, 0, 0), 4);
-
-		cv::imshow(matchType + " Matches: ", outImage);
-		/*cv::waitKey(0);*/
-
-
-		return 0;  //To begin with, maybe return the matches
-	}
-
-
-	void plotMatchHistogram(const std::vector<cv::DMatch>& matches,
-		const std::string& title,
-		int bins = 30) {
-		if (matches.empty()) {
-			std::cerr << "No matches to plot for " << title << "\n";
-			return;
-		}
-		std::vector<double> d; d.reserve(matches.size());
-		for (const auto& m : matches) d.push_back(m.distance);
-		matplot::hist(d, bins);
-		matplot::xlabel("Match distance");
-		matplot::ylabel("Count");
-		matplot::title("Histogram of " + title + " Distances");
-		matplot::show();
-	}
-
-	string toString() {
-		return "ORB";
-	}
-
-
-
-};
-
-
 
 
 class RANSACHomographyEstimation {
@@ -804,7 +648,10 @@ int main() {
 
 
 
-	std::unique_ptr<IDefaultFeatureDetection> siftDetector = std::make_unique<SIFTFeatureDetection>();
+	std::unique_ptr<IDefaultFeatureDetection> siftDetector = std::make_unique<GenericFeatureDetection>(
+		cv::SIFT::create(), cv::NORM_L2, "SIFT");
+
+	
 
 	/*FeaturePackage pkg = siftDetector->featureDetection(img);
 	FeaturePackage pkg2 = siftDetector->featureDetection(img2);*/
@@ -836,7 +683,8 @@ int main() {
 
 
 
-	std::unique_ptr<IDefaultFeatureDetection> ORBDetector = std::make_unique<ORBFeatureDetection>();
+	std::unique_ptr<IDefaultFeatureDetection> ORBDetector = std::make_unique<GenericFeatureDetection>(
+		cv::ORB::create(), cv::NORM_HAMMING, "ORB");
 
 	/*FeaturePackage pkgORB = ORBDetector->featureDetection(img);
 	FeaturePackage pkgORB2 = ORBDetector->featureDetection(img2);
