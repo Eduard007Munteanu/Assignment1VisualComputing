@@ -29,7 +29,7 @@ public:
 	virtual int drawKeyPoints(const cv::Mat& image, std::vector<cv::KeyPoint> keypoints, const std::string& imageNumber) = 0;
 	virtual std::vector<cv::DMatch> matchDescriptors(cv::Mat& descriptorFirstImage, cv::Mat& decriptorSecondImage) = 0;
 	virtual std::vector<cv::DMatch> goodMatchDescriptors(cv::Mat& descriptorFirstImage, cv::Mat& descriptorSecondImage) = 0;
-	virtual int drawMatchesFunction(FeaturePackage feature1, FeaturePackage feature2, const std::string& matchType) = 0;
+	virtual int drawMatchesFunction(const FeaturePackage& feature1,const FeaturePackage& feature2, const std::vector<cv::DMatch>& matches, const std::string& matchType) = 0;
 	virtual void plotMatchHistogram(const std::vector<cv::DMatch>& matches,
 		const std::string& title,
 		int bins = 30) = 0;
@@ -50,7 +50,7 @@ public:
 
 
 
-	FeaturePackage featureDetection(cv::Mat image, int features = 0) { //Features to be configured
+	FeaturePackage featureDetection(cv::Mat image, int features = 0) override{ //Features to be configured
 
 		if (features > 0) {
 			if (name_ == "SIFT") detector_ = cv::SIFT::create(features);
@@ -83,12 +83,12 @@ public:
 		return pkg;
 	}
 
-	int drawKeyPoints(const cv::Mat& image, std::vector<cv::KeyPoint> keypoints, const std::string& imageNumber ) {
+	int drawKeyPoints(const cv::Mat& image, std::vector<cv::KeyPoint> keypoints, const std::string& imageNumber ) override {
 		//Draw those 
 		cv::Mat img_keypoints;
 		cv::drawKeypoints(image, keypoints, img_keypoints);
 
-		putText(img_keypoints, "SIFT Keypoints: " + to_string(keypoints.size()), Point(20, 40),
+		putText(img_keypoints, name_ + " Keypoints: " + to_string(keypoints.size()), Point(20, 40),
 			FONT_HERSHEY_SIMPLEX, 1.0, Scalar(0, 0, 0), 4);
 
 		cv::imshow(imageNumber + " keypoints", img_keypoints);
@@ -102,8 +102,8 @@ public:
 	}
 
 
-	std::vector<cv::DMatch> matchDescriptors(cv::Mat& descriptorFirstImage, cv::Mat& decriptorSecondImage) {
-		cv::BFMatcher matcher(cv::NORM_L2);
+	std::vector<cv::DMatch> matchDescriptors(cv::Mat& descriptorFirstImage, cv::Mat& decriptorSecondImage) override {
+		cv::BFMatcher matcher(normType_);
 		std::vector<cv::DMatch> matches;
 
 
@@ -126,7 +126,7 @@ public:
 		return matches;  // return number of matches (for now)
 	}
 
-	std::vector<cv::DMatch> goodMatchDescriptors(cv::Mat& descriptorFirstImage, cv::Mat& descriptorSecondImage) {
+	std::vector<cv::DMatch> goodMatchDescriptors(cv::Mat& descriptorFirstImage, cv::Mat& descriptorSecondImage) override{
 		cv::BFMatcher matcher(normType_);
 
 		std::vector<std::vector<cv::DMatch>> knnMatches;
@@ -167,22 +167,13 @@ public:
 
 	}
 
-	int drawMatchesFunction(FeaturePackage feature1, FeaturePackage feature2, const std::string& matchType) {
+	int drawMatchesFunction(const FeaturePackage& feature1, const FeaturePackage& feature2, const std::vector<cv::DMatch>& matches,  const std::string& matchType) override {
 
 		cv::Mat outImage;
 
-		std::vector<cv::DMatch> matches;
-
-		if (matchType == "matchDescriptor") {
-			matches = this->matchDescriptors(feature1.descriptors, feature2.descriptors);
-		}
-		else if (matchType == "goodMatchDescriptor") {
-			matches = this->goodMatchDescriptors(feature1.descriptors, feature2.descriptors);
-		}
-
 		cv::drawMatches(feature1.image, feature1.keypoints, feature2.image, feature2.keypoints, matches, outImage);
 
-		putText(outImage, matchType + " SIFT Matches: " + to_string(matches.size()), Point(20, 40),
+		putText(outImage, matchType + " " + name_ + " matches: " + to_string(matches.size()), Point(20, 40),
 			FONT_HERSHEY_SIMPLEX, 1.0, Scalar(0, 0, 0), 4);
 
 		cv::imshow(matchType + " Matches: ", outImage);
@@ -191,7 +182,7 @@ public:
 		return 0;  //To begin with, maybe return the matches
 	}
 
-	void plotMatchHistogram(const std::vector<cv::DMatch>& matches, const std::string& title, int bins = 30) {
+	void plotMatchHistogram(const std::vector<cv::DMatch>& matches, const std::string& title, int bins = 30) override{
 		if (matches.empty()) {
 			std::cerr << "No matches to plot for " << title << "\n";
 			return;
@@ -205,7 +196,7 @@ public:
 		matplot::show();
 	}
 
-	string toString() {
+	string toString() override {
 		return name_;
 	}
 
@@ -383,6 +374,7 @@ public:
 
 
 	cv::Mat simpleOverlay(cv::Size pano_size, FeaturePackage pkg, FeaturePackage pkg2, cv::Mat T, cv::Mat H, cv::Rect roi) {
+		//Simple warp of image1, then overwrite the overlap with image2. 
 		cv::Mat pano(pano_size, pkg2.image.type(), cv::Scalar::all(0));
 		cv::warpPerspective(pkg.image, pano, T * H, pano_size,
 			cv::INTER_LINEAR, cv::BORDER_TRANSPARENT);
@@ -393,15 +385,20 @@ public:
 	}
 
 	cv::Mat featheringOverlay(cv::Size pano_size, FeaturePackage pkg, FeaturePackage pkg2, float tx, float ty, cv::Mat T, cv::Mat H, double sharpness = 0.02f) {
+
+		//Creation of blender + falloff set  => FeatherBlender being used. 
 		auto blender = cv::makePtr<cv::detail::FeatherBlender>();
 		blender->setSharpness(sharpness); 
 		blender->prepare(cv::Rect(0, 0, pano_size.width, pano_size.height));
 
+		//Wapr image1 + mask into panorama coordinates
 		cv::Mat im1_on, m1_on;
 		cv::warpPerspective(pkg.image, im1_on, T * H, pano_size, cv::INTER_LINEAR, cv::BORDER_TRANSPARENT);
 		cv::warpPerspective(cv::Mat(pkg.image.size(), CV_8UC1, cv::Scalar(255)), m1_on, T * H, pano_size,
 			cv::INTER_NEAREST, cv::BORDER_CONSTANT, 0);
 
+
+		//Image2 on same panorama grid
 		cv::Mat im2_on = cv::Mat::zeros(pano_size, pkg2.image.type());
 		cv::Mat m2_on = cv::Mat::zeros(pano_size, CV_8UC1);
 		cv::Rect roi((int)std::lround(tx), (int)std::lround(ty), pkg2.image.cols, pkg2.image.rows);
@@ -411,6 +408,7 @@ public:
 			m2_on(roi).setTo(255);
 		}
 
+		//Blending build in CV being used. 
 		cv::Mat r, rm, a, b;
 		im1_on.convertTo(a, CV_16S);
 		im2_on.convertTo(b, CV_16S);
@@ -466,12 +464,13 @@ struct MatchMetrics {
 
 class ExperimentalAnalysis {
 	std::vector<MatchMetrics> matchMetrics;
+	string detectorToString;
 public:
 
 	void addMatchMetric(int keypointsImage1, int keypointsImage2, int rawMatches, int goodMatches, int inliers, cv::Mat& inlier, cv::Mat& H, std::vector<cv::Point2f>& pts1, std::vector<cv::Point2f>& pts2, int threshold) {
-		MatchMetrics matchMetric = calculations(keypointsImage1,keypointsImage2,rawMatches,goodMatches,inliers, inlier, H, pts1, pts2, threshold);
+		MatchMetrics matchMetric = calculations(keypointsImage1, keypointsImage2, rawMatches, goodMatches, inliers, inlier, H, pts1, pts2, threshold);
 		matchMetrics.push_back(matchMetric);
-	}
+	};
 
 
 	MatchMetrics calculations(int keypointsImage1, int keypointsImage2, int rawMatches, int goodMatches, int inliers, cv::Mat& inlier, cv::Mat& H, std::vector<cv::Point2f>& pts1, std::vector<cv::Point2f>& pts2, int threshold) {
@@ -506,13 +505,13 @@ public:
 		return median(errs);
 
 
-	}
+	};
 
 	double median(std::vector<double> v) {
 		std::sort(v.begin(), v.end());
 		const size_t n = v.size();
 		return (n & 1) ? v[n / 2] : 0.5 * (v[n / 2 - 1] + v[n / 2]);
-	}
+	};
 
 
 
@@ -531,9 +530,10 @@ public:
 		matplot::plot(threshold, panoramaAlignmentError, "-o");
 		matplot::xlabel("Threshold");
 		matplot::ylabel("Panorama Alignment Error");
+		matplot::title(detectorToString + " Threshold vs panorama alignment error");
 		matplot::grid(matplot::on);
 		matplot::show();
-	}
+	};
 
 
 	void KeyCountAndMatchQuality() {
@@ -553,6 +553,7 @@ public:
 		matplot::plot(keyPoints, matchQuality, "-o");
 		matplot::xlabel("Min keypoints");
 		matplot::ylabel("matchQuality: inliers / goodMatches");
+		matplot::title(detectorToString + " Keypoint count vs match quality");
 		matplot::grid(matplot::on);
 		matplot::show();
 
@@ -560,7 +561,9 @@ public:
 		
 	};
 
-
+	void detectorToStringFunc(string detector) {
+		detectorToString = detector;
+	};
 
 	void flushMatchMetrics() {
 		matchMetrics.clear();
@@ -598,6 +601,7 @@ void runFeatureAnalysis(
 	if (numberOfKeypoints != 0) {
 		pkg1 = detector->featureDetection(img, numberOfKeypoints);
 		pkg2 = detector->featureDetection(img2, numberOfKeypoints);
+
 	}
 	else {
 		pkg1 = detector->featureDetection(img);
@@ -616,14 +620,18 @@ void runFeatureAnalysis(
 
 
 	if (opts.draw_matches) {
-		detector->drawMatchesFunction(pkg1, pkg2, "matchDescriptor");
-		detector->drawMatchesFunction(pkg2, pkg2, "goodMatchDescriptor");
+		detector->drawMatchesFunction(pkg1, pkg2, matches, "matchDescriptor");
+		detector->drawMatchesFunction(pkg1, pkg2, goodMatches, "goodMatchDescriptor");
 	}
+
+	cv::waitKey(0);
 
 	if (opts.show_hist) {
 		detector->plotMatchHistogram(matches, detector_name + " Default Matches");
 		detector->plotMatchHistogram(goodMatches, detector_name + " Good matches");
 	}
+
+	
 
 
 	
@@ -716,7 +724,7 @@ int main() {
 	//Using SIFT
 
 
-	std::list<int> thresholdList = { 1, 3, 5, 7, 10, 13, 20, 30, 35 };
+	std::list<int> thresholdList = { 1, 3, 5, 7, 10};
 
 	runFeatureAnalysis("SIFT", siftDetector, ransac, img, img2, 0, 3, { true, true, true, true, true }, experimentalAnalysis, thresholdList);
 
@@ -740,11 +748,14 @@ int main() {
 
 	AnalyzeOpts opts;
 
+	experimentalAnalysis->flushMatchMetrics();
 
 	for (int orbKeyPoints : detectionKeypointsDefault) {
 		runFeatureAnalysis("ORB", ORBDetector, ransac, img, img2, orbKeyPoints, 3, opts, experimentalAnalysis);
 
 	}
+
+	experimentalAnalysis->detectorToStringFunc("ORB");
 
 	experimentalAnalysis->KeyCountAndMatchQuality();
 
@@ -754,6 +765,8 @@ int main() {
 		runFeatureAnalysis("SIFT", siftDetector, ransac, img, img2, siftKeyPoints, 3, opts, experimentalAnalysis);
 	}
 
+	experimentalAnalysis->detectorToStringFunc("SIFT");
+
 	experimentalAnalysis->KeyCountAndMatchQuality();
 
 	experimentalAnalysis->flushMatchMetrics();
@@ -762,16 +775,22 @@ int main() {
 		runFeatureAnalysis("ORB", ORBDetector, ransac, img, img2, 0, siftThreshold, opts, experimentalAnalysis);
 	}
 
+	experimentalAnalysis->detectorToStringFunc("ORB");	
+
 	experimentalAnalysis->thresholdPanoramaAlignmentError();
 
+	experimentalAnalysis->flushMatchMetrics();
 
 
-	
+	for (int siftThreshold : detectionThreshold) {
+		runFeatureAnalysis("SIFT", siftDetector, ransac, img, img2, 0, siftThreshold, opts, experimentalAnalysis);
+	}
 
+	experimentalAnalysis->detectorToStringFunc("SIFT");
 
+	experimentalAnalysis->thresholdPanoramaAlignmentError();
 
-
-
+	experimentalAnalysis->flushMatchMetrics();
 
 	return 0;
 
