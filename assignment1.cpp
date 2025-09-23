@@ -437,6 +437,11 @@ public:
 		cv::waitKey(0);
 	}
 
+	void singleRawTest(FeaturePackage pkg, FeaturePackage pkg2, std::vector<cv::DMatch> matchBetweenPictures, int threshold) {
+		homographyCalculation(pkg, pkg2, matchBetweenPictures, threshold);
+		cv::waitKey(0);
+	}
+
 
 	void panoramaSingleTest(FeaturePackage pkg, FeaturePackage pkg2,  std::vector<cv::DMatch> matchBetweenPictures) {
 		panoramaStiching(pkg, pkg2, matchBetweenPictures, "simpleOverlay", 3);
@@ -564,18 +569,28 @@ public:
 
 
 
+struct AnalyzeOpts {
+	bool draw_keypoints = false;
+	bool draw_matches = false;       // raw + good
+	bool show_hist = false;       // distance histograms
+	bool stitch_preview = false;
+	bool panorama_stitch = false;
+};
 
 
 
 
 void runFeatureAnalysis(
+	std::string detector_name,
 	std::unique_ptr<IDefaultFeatureDetection>& detector,
 	std::unique_ptr<RANSACHomographyEstimation>& ransac,
 	const cv::Mat& img,
 	const cv::Mat& img2,
 	int numberOfKeypoints,
-	int threshold, 
-	std::unique_ptr<ExperimentalAnalysis>& experimentalAnalysis)
+	int threshold,
+	AnalyzeOpts opts,
+	std::unique_ptr<ExperimentalAnalysis>& experimentalAnalysis,
+	std::list<int> thresholdList = {})
 {
 	
 	FeaturePackage pkg1, pkg2;
@@ -588,11 +603,28 @@ void runFeatureAnalysis(
 		pkg1 = detector->featureDetection(img);
 		pkg2 = detector->featureDetection(img2);
 	}
+	if (opts.draw_keypoints) {
+		detector->drawKeyPoints(pkg1.image, pkg1.keypoints, " image1");
+		detector->drawKeyPoints(pkg2.image, pkg2.keypoints, "image2");
+	}
+	
 	
 
 	
 	std::vector<cv::DMatch> matches = detector->matchDescriptors(pkg1.descriptors, pkg2.descriptors);
 	std::vector<cv::DMatch> goodMatches = detector->goodMatchDescriptors(pkg1.descriptors, pkg2.descriptors);
+
+
+	if (opts.draw_matches) {
+		detector->drawMatchesFunction(pkg1, pkg2, "matchDescriptor");
+		detector->drawMatchesFunction(pkg2, pkg2, "goodMatchDescriptor");
+	}
+
+	if (opts.show_hist) {
+		detector->plotMatchHistogram(matches, detector_name + " Default Matches");
+		detector->plotMatchHistogram(goodMatches, detector_name + " Good matches");
+	}
+
 
 	
 	std::vector<cv::Point2f> pts1, pts2;
@@ -608,6 +640,24 @@ void runFeatureAnalysis(
 	cv::Mat H = std::get<1>(result);
 
 
+	if (opts.stitch_preview) {
+		if (thresholdList.size() == 0) {
+			ransac->singleRawTest(pkg1, pkg2, goodMatches, threshold);
+		}
+		else if (thresholdList.size() > 0) {
+			ransac->tests(pkg1, pkg2, goodMatches, thresholdList);
+		}
+	}
+
+	if (opts.panorama_stitch) {
+		ransac->panoramaSingleTest(pkg1, pkg2, goodMatches);
+	} 
+
+
+
+
+
+
 	
 
 	
@@ -618,11 +668,11 @@ void runFeatureAnalysis(
 	int inliersSize = inliers.empty() ? 0 : cv::countNonZero(inliers);
 
 	
-	/*std::cout << "Found " << keyPoints1Count << " keypoints picture 1\n";
+	std::cout << "Found " << keyPoints1Count << " keypoints picture 1\n";
 	std::cout << "Found " << keyPoints2Count << " keypoints picture 2\n";
 	std::cout << "Found " << matchSize << " matches\n";
 	std::cout << "Found " << goodMatchSize << " good matches\n";
-	std::cout << "Found " << inliersSize << " inliers\n";*/
+	std::cout << "Found " << inliersSize << " inliers\n";
 
 	experimentalAnalysis->addMatchMetric(keyPoints1Count, keyPoints2Count, matchSize, goodMatchSize, inliersSize, inliers, H, pts1, pts2, threshold);
 }
@@ -651,72 +701,28 @@ int main() {
 	std::unique_ptr<IDefaultFeatureDetection> siftDetector = std::make_unique<GenericFeatureDetection>(
 		cv::SIFT::create(), cv::NORM_L2, "SIFT");
 
-	
-
-	/*FeaturePackage pkg = siftDetector->featureDetection(img);
-	FeaturePackage pkg2 = siftDetector->featureDetection(img2);*/
-
-
-
-	//Now is time for matching
-
-
-	/*std::vector<cv::DMatch> matches = siftDetector->matchDescriptors(pkg.descriptors, pkg2.descriptors);
-	std::vector<cv::DMatch> goodMatches = siftDetector->goodMatchDescriptors(pkg.descriptors, pkg2.descriptors);
-
-
-
-	siftDetector->drawKeyPoints(pkg.image, pkg.keypoints, " image1");
-	siftDetector->drawKeyPoints(pkg2.image, pkg2.keypoints, "image2");
-
-	
-	siftDetector->drawMatchesFunction(pkg, pkg2, "matchDescriptor");
-	siftDetector->drawMatchesFunction(pkg, pkg2, "goodMatchDescriptor");
-
-
-	cv::waitKey(0);
-
-	siftDetector->plotMatchHistogram(matches, "SIFT Default Matches");
-	siftDetector->plotMatchHistogram(goodMatches, "SIFT Good matches");*/
-
-	
-
-
-
 	std::unique_ptr<IDefaultFeatureDetection> ORBDetector = std::make_unique<GenericFeatureDetection>(
 		cv::ORB::create(), cv::NORM_HAMMING, "ORB");
 
-	/*FeaturePackage pkgORB = ORBDetector->featureDetection(img);
-	FeaturePackage pkgORB2 = ORBDetector->featureDetection(img2);
-
-	std::vector<cv::DMatch> ORBmatches = ORBDetector->matchDescriptors(pkgORB.descriptors, pkgORB2.descriptors);
-	std::vector<cv::DMatch> ORBgoodMatches = ORBDetector->goodMatchDescriptors(pkgORB.descriptors, pkgORB2.descriptors);
-
-	ORBDetector->drawKeyPoints(pkgORB.image, pkgORB.keypoints, "image1");
-	ORBDetector->drawKeyPoints(pkgORB2.image, pkgORB2.keypoints, "image2");
-
-	
-	ORBDetector->drawMatchesFunction(pkgORB, pkgORB2, "matchDescriptor");
-	ORBDetector->drawMatchesFunction(pkgORB, pkgORB2, "goodMatchDescriptor");
-
-
-
-	cv::waitKey(0);
-
-	ORBDetector->plotMatchHistogram(ORBmatches, "ORB Default Matches");
-	ORBDetector->plotMatchHistogram(ORBgoodMatches, "ORB Good matches");*/
-
-	
-
-
-	//RANSAC with SIFT
 	std::unique_ptr<RANSACHomographyEstimation> ransac = std::make_unique<RANSACHomographyEstimation>(*siftDetector);
-	/*std::list<int> thresholdList = { 1, 3, 5, 7, 10, 13, 20, 30, 35};
+
+	std::unique_ptr<ExperimentalAnalysis> experimentalAnalysis = std::make_unique<ExperimentalAnalysis>();
+	
 
 
-	ransac->tests(pkg, pkg2, goodMatches, thresholdList);
 
-	ransac->panoramaSingleTest(pkg, pkg2, goodMatches);*/
+	//Initial part> From exercise 2-4
+
+	//Using SIFT
+
+
+	std::list<int> thresholdList = { 1, 3, 5, 7, 10, 13, 20, 30, 35 };
+
+	runFeatureAnalysis("SIFT", siftDetector, ransac, img, img2, 0, 3, { true, true, true, true, true }, experimentalAnalysis, thresholdList);
+
+	//USING ORB
+
+	runFeatureAnalysis("ORB", ORBDetector, ransac, img, img2, 0, 3, { true, true, true, true, true }, experimentalAnalysis, thresholdList);
 
 
 
@@ -727,14 +733,16 @@ int main() {
 
 	//USING ORB
 
-	std::unique_ptr<ExperimentalAnalysis> experimentalAnalysis = std::make_unique<ExperimentalAnalysis>();
+	
 
 	std::list<int> detectionKeypointsDefault = { 250, 500, 750, 1000, 1500, 2000, 2500, 3000 };
 	std::list<int> detectionThreshold = { 1,3,5,7,10,15,20,30 };
 
+	AnalyzeOpts opts;
+
 
 	for (int orbKeyPoints : detectionKeypointsDefault) {
-		runFeatureAnalysis(ORBDetector, ransac, img, img2, orbKeyPoints, 3, experimentalAnalysis);
+		runFeatureAnalysis("ORB", ORBDetector, ransac, img, img2, orbKeyPoints, 3, opts, experimentalAnalysis);
 
 	}
 
@@ -743,7 +751,7 @@ int main() {
 	experimentalAnalysis->flushMatchMetrics();
 
 	for (int siftKeyPoints : detectionKeypointsDefault) {
-		runFeatureAnalysis(siftDetector, ransac, img, img2, siftKeyPoints, 3, experimentalAnalysis);
+		runFeatureAnalysis("SIFT", siftDetector, ransac, img, img2, siftKeyPoints, 3, opts, experimentalAnalysis);
 	}
 
 	experimentalAnalysis->KeyCountAndMatchQuality();
@@ -751,7 +759,7 @@ int main() {
 	experimentalAnalysis->flushMatchMetrics();
 
 	for (int siftThreshold : detectionThreshold) {
-		runFeatureAnalysis(ORBDetector, ransac, img, img2, 0, siftThreshold, experimentalAnalysis);
+		runFeatureAnalysis("ORB", ORBDetector, ransac, img, img2, 0, siftThreshold, opts, experimentalAnalysis);
 	}
 
 	experimentalAnalysis->thresholdPanoramaAlignmentError();
