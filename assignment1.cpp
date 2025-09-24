@@ -19,6 +19,10 @@ struct FeaturePackage {
 using MatchFunc = std::function<std::vector<cv::DMatch>(cv::Mat&, cv::Mat&)>;
 
 
+static inline void imshow720(const std::string& win, const cv::Mat& im) {
+	cv::Mat vis; cv::resize(im, vis, { 720,720 }, 0, 0, cv::INTER_AREA);
+	cv::imshow(win, vis);
+}
 
 
 
@@ -86,16 +90,13 @@ public:
 	int drawKeyPoints(const cv::Mat& image, std::vector<cv::KeyPoint> keypoints, const std::string& imageNumber ) override {
 		//Draw those 
 		cv::Mat img_keypoints;
-		cv::drawKeypoints(image, keypoints, img_keypoints);
+		cv::drawKeypoints(image, keypoints, img_keypoints, cv::Scalar(),
+			cv::DrawMatchesFlags::DRAW_RICH_KEYPOINTS);
 
 		putText(img_keypoints, name_ + " Keypoints: " + to_string(keypoints.size()), Point(20, 40),
 			FONT_HERSHEY_SIMPLEX, 1.0, Scalar(0, 0, 0), 4);
 
-		cv::imshow(imageNumber + " keypoints", img_keypoints);
-		/*cv::waitKey(0);*/
-
-
-		/*cv::imwrite("sift_keypoints.jpg", img_keypoints);*/
+		imshow(imageNumber + " keypoints", img_keypoints);
 
 		return 0;
 
@@ -176,8 +177,8 @@ public:
 		putText(outImage, matchType + " " + name_ + " matches: " + to_string(matches.size()), Point(20, 40),
 			FONT_HERSHEY_SIMPLEX, 1.0, Scalar(0, 0, 0), 4);
 
-		cv::imshow(matchType + " Matches: ", outImage);
-		/*cv::waitKey(0);*/
+		imshow(matchType + " Matches: ", outImage);
+		
 
 		return 0;  //To begin with, maybe return the matches
 	}
@@ -268,7 +269,7 @@ public:
 		
 
 
-		cv::imshow("Very simple stitch for " + detector.toString() + " with " + to_string(threshold), stitched);
+		imshow("Very simple stitch for " + detector.toString() + " with " + to_string(threshold), stitched);
 
 
 
@@ -367,7 +368,7 @@ public:
 			: simpleOverlay(pano_size, pkg, pkg2, T, H, roi);
 		
 	
-		cv::imshow("Panorama with " + blendType, pano);
+		imshow("Panorama with " + blendType, pano);
 		cv::waitKey(0);
 
 	}
@@ -688,6 +689,7 @@ void runFeatureAnalysis(
 
 
 
+
 int main() {
 
 
@@ -697,12 +699,12 @@ int main() {
 	cv::Mat img = cv::imread("CaptureOut1.PNG");
 	cv::Mat img2 = cv::imread("CaptureOut2.PNG");
 	cv::Mat img3 = cv::imread("CaptureOut3.PNG");
-	cv::Mat imgIN1 = cv::imread("CaptureInBro1.PNG");
-	cv::Mat imgIN2 = cv::imread("CaptureInBro2.PNG");
-	cv::Mat imgIN3 = cv::imread("CaptureInBro3.PNG");
-	cv::Mat imgSchool1 = cv::imread("CaptureInHey1.PNG");
-	cv::Mat imgSchool2 = cv::imread("CaptureInHey2.PNG");
-	cv::Mat imgSchool3 = cv::imread("CaptureInHey3.PNG");
+	cv::Mat imgIN1 = cv::imread("CaptureIn4K1.PNG");
+	cv::Mat imgIN2 = cv::imread("CaptureIn4K2.PNG");
+	cv::Mat imgIN3 = cv::imread("CaptureIn4K3.PNG");
+	cv::Mat imgSchool1 = cv::imread("CaptureIn1.PNG");
+	cv::Mat imgSchool2 = cv::imread("CaptureIn2.PNG");
+	cv::Mat imgSchool3 = cv::imread("CaptureIn3.PNG");
 
 
 
@@ -713,6 +715,8 @@ int main() {
 		cv::ORB::create(), cv::NORM_HAMMING, "ORB");
 
 	std::unique_ptr<RANSACHomographyEstimation> ransac = std::make_unique<RANSACHomographyEstimation>(*siftDetector);
+
+	std::unique_ptr<RANSACHomographyEstimation> ransacORB = std::make_unique<RANSACHomographyEstimation>(*ORBDetector);
 
 	std::unique_ptr<ExperimentalAnalysis> experimentalAnalysis = std::make_unique<ExperimentalAnalysis>();
 	
@@ -730,7 +734,7 @@ int main() {
 
 	//USING ORB
 
-	runFeatureAnalysis("ORB", ORBDetector, ransac, img, img2, 0, 3, { true, true, true, true, true }, experimentalAnalysis, thresholdList);
+	runFeatureAnalysis("ORB", ORBDetector, ransacORB, img, img2, 0, 3, { true, true, true, true, true }, experimentalAnalysis, thresholdList);
 
 
 
